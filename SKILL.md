@@ -1,6 +1,6 @@
 ---
 name: aiobot
-version: 0.1.0
+version: 0.2.0
 description: >
   UX Design System for building Telegram bot interfaces with aiogram 3.x + aiogram-dialog.
   Defines how to structure navigation, pagination, data input flows, multi-select, feedback,
@@ -31,12 +31,14 @@ This skill supports three commands. When invoked, follow the corresponding workf
 **Goal:** scaffold a new bot project that follows this design system from the start.
 
 1. Ask the user: what does the bot do? What are the main screens/features?
-2. Design the **screen map** — list every screen, group them into Dialogs, define StatesGroups.
-3. For each screen, decide which UX component it uses (list+pagination, input flow, multi-select, static menu).
-4. Generate the project structure following `references/implementation.md` (dispatcher, routers, middlewares, config, repos).
-5. Generate dialog modules — one per feature, with getters, handlers, and Window definitions.
-6. Wire everything: routers into dispatcher, `setup_dialogs()`, middleware chain, reply keyboard.
-7. Every generated screen must pass the **Screen Composition Checklist** (Section 11).
+2. Create the `.aiodesign/` folder structure (`components/`, `windows/`, `flows/`).
+3. Design the **screen map** — list every screen, group them into Dialogs, define StatesGroups.
+4. Write wireframes for every screen in `.aiodesign/windows/`, reusable components in `components/`, and user journeys in `flows/`.
+5. For each screen, decide which UX component it uses (list+pagination, input flow, multi-select, static menu).
+6. Generate the project structure following `references/implementation.md` (dispatcher, routers, middlewares, config, repos).
+7. Generate dialog modules — one per feature, with getters, handlers, and Window definitions. Add `# UX: .aiodesign/windows/<file>.md` comments. Add `## References` sections to wireframes.
+8. Wire everything: routers into dispatcher, `setup_dialogs()`, middleware chain, reply keyboard.
+9. Every generated screen must pass the **Screen Composition Checklist** (Section 12).
 
 ### `/aiobot rework`
 
@@ -53,8 +55,9 @@ This skill supports three commands. When invoked, follow the corresponding workf
    - Error handling: stale buttons, empty states, missing context?
    - i18n: string constants or hardcoded text?
 3. Present the gap report to the user. **Do not change code yet.**
-4. After user confirms, rewrite screen by screen, starting from navigation model and working inward.
-5. After each screen rewrite, verify against the Screen Composition Checklist.
+4. After user confirms, create `.aiodesign/` structure if it doesn't exist. Write wireframes for all existing screens.
+5. Rewrite screen by screen, starting from navigation model and working inward. Update wireframes and add bidirectional references.
+6. After each screen rewrite, verify against the Screen Composition Checklist.
 
 ### `/aiobot partial-rework`
 
@@ -73,7 +76,190 @@ The user specifies what to rework — a single dialog, a component type, or a pa
 
 ---
 
-## 1. Entry Points & Persistent Menu
+## 1. Wireframe Notation & `.aiodesign/` Project Structure
+
+### Overview
+
+Every project using this design system maintains a `.aiodesign/` folder — a set of text wireframes that describe every screen, reusable component, and user flow. Wireframes are the **source of truth for UX intent**: they describe *what the user sees and can do*, not how the code implements it.
+
+When the agent builds or modifies a dialog, the workflow is:
+1. Write/update the wireframe in `.aiodesign/`
+2. Implement the code that renders it
+3. Add bidirectional references between wireframe and code
+
+### Folder Structure
+
+```
+.aiodesign/
+├── components/          # Reusable UI blocks (paging, multi-select, etc.)
+│   ├── paging.md
+│   └── multi-select.md
+├── windows/             # Individual screens (one file = one Window)
+│   ├── main-menu.md
+│   ├── market-list.md
+│   └── offer-detail.md
+└── flows/               # Multi-screen user journeys
+    ├── create-offer.md
+    └── onboarding.md
+```
+
+When `/aiobot new` is invoked, create this folder structure as part of project scaffolding. When `/aiobot rework` is invoked, generate `.aiodesign/` from the existing codebase.
+
+### Wireframe Syntax
+
+A wireframe describes one screen (window) or one component using a minimal text notation.
+
+#### Elements
+
+| Syntax | Meaning | Example |
+|--------|---------|---------|
+| `< text >` | Dynamic text (rendered from data) | `< You have {count} offers >` |
+| `[ Button ]` | Tappable button | `[ ← Back ]` |
+| `[ component.md ]` | Reference to a reusable component | `[ paging.md ]` |
+| `+++` | Separator between content and button area | `+++` |
+| `###` | Screen boundary (separates multiple screens in a flow) | `###` |
+| Plain text | Static text, title, label | `Select a currency:` |
+
+#### Layout rules
+
+- Buttons on the **same line** render in a **single row**: `[ Help ]  [ Profile ]`
+- Buttons on **separate lines** render in **separate rows**:
+  ```
+  [ Help ]
+  [ Profile ]
+  ```
+- Grid layout is indicated by multiple buttons per line:
+  ```
+  [ ☑ USD ]  [ ☐ EUR ]  [ ☑ GBP ]
+  [ ☐ JPY ]  [ ☑ CHF ]  [ ☐ AUD ]
+  ```
+
+#### Example window wireframe (`.aiodesign/windows/market-list.md`)
+
+```
+Market
+
+< {count} offers available >
+
+< Offer: {give} → {receive}, rate {ratio} >
+< Offer: {give} → {receive}, rate {ratio} >
+< ... >
+
+[ paging.md ]
+
++++
+
+[ Filters ]  [ My Offers ]
+[ ← Main Menu ]
+```
+
+### Component Files
+
+Components are reusable UI blocks that appear in multiple windows. A component file defines **states** — visual variations depending on context.
+
+#### Example: `.aiodesign/components/paging.md`
+
+```
+# Paging
+
+Paginated navigation for lists.
+
+state:first
+  [ 1/{total} ]  [ ▶ ]
+
+state:middle
+  [ ◀ ]  [ {page}/{total} ]  [ ▶ ]
+
+state:last
+  [ ◀ ]  [ {total}/{total} ]
+
+state:single
+  (hidden — no pagination shown)
+```
+
+#### Example: `.aiodesign/components/multi-select.md`
+
+```
+# Multi-Select
+
+Grid of toggleable items with checkbox emoji.
+
+state:some_selected
+  [ ☑ {item} ]  [ ☐ {item} ]  [ ☑ {item} ]
+  [ ☐ {item} ]  [ ☑ {item} ]  [ ☐ {item} ]
+  [ Select All ]
+
+state:all_selected
+  [ ☑ {item} ]  [ ☑ {item} ]  [ ☑ {item} ]
+  [ ☑ {item} ]  [ ☑ {item} ]  [ ☑ {item} ]
+  [ Deselect All ]
+```
+
+### Flow Files
+
+Flows describe multi-screen user journeys by referencing window files in sequence. They show the path a user takes and branching points.
+
+#### Example: `.aiodesign/flows/create-offer.md`
+
+```
+# Create Offer Flow
+
+Linear flow for publishing a new exchange offer.
+
+### select-give.md
+Select the currency you're giving.
+
+### select-receive.md
+Select the currency you're receiving.
+
+### set-ratio.md
+Enter the exchange rate.
+→ validation error: stay on this screen
+→ valid: advance
+
+### set-minimum.md
+Enter minimum transaction amount.
+
+### offer-confirm.md
+Review all details.
+→ [ Confirm ]: publish and go to offer-detail.md
+→ [ Edit ]: back to select-give.md
+→ [ Cancel ]: back to market-list.md
+```
+
+### Bidirectional References
+
+Every wireframe and its implementing code must reference each other.
+
+**Code → Wireframe** (comment at the top of the dialog module):
+
+```python
+# UX: .aiodesign/windows/market-list.md
+```
+
+**Wireframe → Code** (section at the bottom of the wireframe file):
+
+```markdown
+## References
+
+- Dialog: `app/dialogs/market/list.py`
+- StatesGroup: `Market.market`
+- Getter: `market_list_getter()`
+```
+
+This enables the agent to navigate in both directions: from a wireframe request to the code that needs changing, and from code to the UX intent it implements.
+
+### Rules
+
+1. **No code in wireframes.** No widget IDs, no getter function names, no state names, no `switch_to()`. Wireframes describe *what the user sees*.
+2. **One window = one wireframe file.** Even if a window is simple, it gets its own file. This keeps the mapping 1:1.
+3. **Components are shared.** If two windows use pagination, they both reference `[ paging.md ]` — don't duplicate the pattern.
+4. **Flows reference windows by filename.** Use `### filename.md` to point to the window wireframe. The flow describes the *journey*, not the screen details.
+5. **Keep wireframes updated.** When code changes the UX of a screen, update its wireframe. When a wireframe changes, update the code.
+
+---
+
+## 2. Entry Points & Persistent Menu
 
 ### How Users Enter the Bot
 
@@ -124,7 +310,7 @@ def fast_menu():
 
 ---
 
-## 2. Navigation Model
+## 3. Navigation Model
 
 The bot UI is a **stack of screens**. Each screen is a `Window` inside a `Dialog`. The user moves through screens by pushing onto the stack (forward), popping (back), or resetting the stack (lateral navigation).
 
@@ -162,7 +348,7 @@ match item_id:
 
 ---
 
-## 3. List & Pagination Component
+## 4. List & Pagination Component
 
 Any screen that displays a collection of items uses the **paging component** — a pattern for rendering a subset of items with prev/next navigation.
 
@@ -256,7 +442,7 @@ aiogram-dialog has a built-in `ScrollingGroup` widget. We avoid it because:
 
 ---
 
-## 4. Multi-Select / Toggle Component
+## 5. Multi-Select / Toggle Component
 
 When users need to select multiple items from a list (currencies, filters, categories), use the **toggle component** — a list of buttons with checkbox emoji that flip on/off.
 
@@ -342,7 +528,7 @@ Button(Format("{'☑' if post_to_chats else '☐'} Post to chats"), id="toggle_p
 
 ---
 
-## 5. Data Input Flows
+## 6. Data Input Flows
 
 When the bot needs to collect structured input (e.g., creating an offer, editing a profile), use a **linear multi-step flow**.
 
@@ -409,7 +595,7 @@ await manager.next()
 
 ---
 
-## 6. Feedback & Communication
+## 7. Feedback & Communication
 
 ### Feedback Hierarchy
 
@@ -469,7 +655,7 @@ entry_lang:ru        — select Russian language
 
 ---
 
-## 7. Error Handling & Edge Cases
+## 8. Error Handling & Edge Cases
 
 ### Stale Data
 
@@ -505,7 +691,7 @@ When a list has zero items:
 
 ---
 
-## 8. State Management
+## 9. State Management
 
 ### Two Storage Tiers
 
@@ -546,7 +732,7 @@ Use this after:
 
 ---
 
-## 9. Architecture: Bot as Frontend
+## 10. Architecture: Bot as Frontend
 
 The bot is a **frontend** — it handles UX and Telegram API. Business logic lives in a **separate backend service**.
 
@@ -614,7 +800,7 @@ These live in `app/core/backend_clients/` and are imported as singletons from `a
 
 ---
 
-## 10. Internationalization (i18n)
+## 11. Internationalization (i18n)
 
 ### Approach
 
@@ -633,10 +819,12 @@ These live in `app/core/backend_clients/` and are imported as singletons from `a
 
 ---
 
-## 11. Screen Composition Checklist
+## 12. Screen Composition Checklist
 
 When building a new screen, verify:
 
+- [ ] **Wireframe**: `.aiodesign/windows/<name>.md` exists and matches implementation
+- [ ] **References**: Code has `# UX:` comment, wireframe has `## References` section
 - [ ] **Text**: Title/description using `I18NText` or `Format`
 - [ ] **Primary action**: What can the user do? (Select, input text, confirm)
 - [ ] **Navigation**: Back / Cancel / explicit "Go to X"
