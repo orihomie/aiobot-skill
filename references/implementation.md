@@ -4,6 +4,36 @@ These are production patterns that support the UX Design System. Read this when 
 
 ---
 
+## aiogram 3.x Syntax Guard
+
+Agents sometimes hallucinate outdated aiogram 2.x syntax. **Never use these patterns:**
+
+| Forbidden (2.x) | Correct (3.x) |
+|------------------|----------------|
+| `dp.register_message_handler(...)` | `@router.message(...)` decorator |
+| `dp.register_callback_query_handler(...)` | `@router.callback_query(...)` decorator |
+| `router.message.register(handler, ...)` | `@router.message(...)` decorator |
+| `content_types=` parameter | Filters as decorator arguments |
+| `bot.send_message(chat_id, text)` | `message.answer(text)` |
+| `Dispatcher(bot=bot)` | `Dispatcher(storage=...)`, bot passed to `dp.start_polling(bot)` |
+| `executor.start_polling(dp)` | `dp.start_polling(bot)` |
+
+---
+
+## FSM in Group Chats
+
+By default aiogram keys FSM state by `(bot_id, chat_id, user_id)`. In group chats this creates a problem: User A starts a flow, User B taps a button — aiogram looks up state for User B, finds nothing, and the handler returns `UNHANDLED`.
+
+**The agent must decide** how group FSM should behave for each bot:
+
+- **Shared state** — all group members share one FSM state (e.g., a group game where everyone participates in the same flow). Requires a custom `BaseStorage` that normalizes `user_id` to a constant for group chats.
+- **Per-user state** — each member has their own flow even in a group (e.g., personal settings accessible from a group). This is the default behavior and works correctly.
+- **No FSM in groups** — the bot only uses FSM in private chats. Group interactions are stateless (commands + inline keyboards only).
+
+When designing the bot, explicitly document the group FSM strategy. If the bot supports group chats with shared flows, implement a custom storage wrapper — the default storage will not work correctly.
+
+---
+
 ## Bot Initialization & Wiring
 
 The dispatcher is the central hub. All routers, dialogs, and middlewares register here:

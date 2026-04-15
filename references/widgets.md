@@ -110,6 +110,35 @@ Group(Button(...), Button(...), Button(...), width=2)
 
 ---
 
+## Standalone Keyboards (Outside Dialogs)
+
+Notifications, deep-link handlers, and other non-dialog contexts need manually built keyboards. Use `InlineKeyboardBuilder` instead of constructing `InlineKeyboardMarkup` by hand:
+
+```python
+from aiogram.utils.keyboard import InlineKeyboardBuilder
+
+def build_notification_keyboard(offer_id: int) -> InlineKeyboardMarkup:
+    builder = InlineKeyboardBuilder()
+    builder.button(text="View", callback_data=f"offer:view:{offer_id}")
+    builder.button(text="Dismiss", callback_data="hide_notification")
+    builder.adjust(1)  # 1 button per row
+    return builder.as_markup()
+```
+
+`adjust(N)` distributes buttons into rows of N. Multiple calls create variable-width rows:
+```python
+builder.adjust(3, 2)  # first row: 3 buttons, second row: 2 buttons
+```
+
+Use `InlineKeyboardBuilder` for:
+- Notification messages (sent outside dialog context)
+- Deep-link welcome screens before dialog starts
+- One-shot callback handlers (confirm/cancel prompts)
+
+Inside aiogram-dialog windows, always use dialog widgets (`Button`, `Select`, `Group`) instead.
+
+---
+
 ## Conditional Rendering: `when`
 
 Any widget accepts `when=`:
