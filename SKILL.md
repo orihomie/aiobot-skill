@@ -1,6 +1,6 @@
 ---
 name: aiobot
-version: 0.2.0
+version: 0.3.0
 description: >
   UX Design System for building Telegram bot interfaces with aiogram 3.x + aiogram-dialog.
   Defines how to structure navigation, pagination, data input flows, multi-select, feedback,
@@ -819,7 +819,237 @@ These live in `app/core/backend_clients/` and are imported as singletons from `a
 
 ---
 
-## 12. Screen Composition Checklist
+## 12. Subscription & Payment Flows
+
+Subscription and payment screens follow the general patterns of this design system (linear flow, confirmation screens, feedback hierarchy) but add specific conventions for pricing display, tier comparison, downgrade guards, and async payment states.
+
+### Screen Map
+
+A full subscription flow consists of up to 7 screens:
+
+```
+tier-select → tier-actions → plan-timespans → [downgrade-confirm] → payment-method → [usdt-wait]
+                   ↓
+             tier-features → feature-detail
+```
+
+### 1. Tier Selection Screen
+
+Displays available subscription tiers as a selectable list. The **current tier is visually marked** with a leading indicator (e.g., `👉`) — not just highlighted but explicitly labeled so the user always knows their starting point.
+
+```
+Your subscription
+
+< 👉 Base — free forever >
+< Dealer — marketplace access >
+< Guru — full access >
+
+[ 🎁 Try Guru free for 7 days ]   ← conditional: demo available
+
++++
+
+[ ← Back ]
+```
+
+**Rules:**
+- Show all tiers, not just upgrades. Downgrade is allowed but guarded (see §12.3).
+- Demo/trial button is **on the tier screen**, not inside the tier. It's a top-level entry point, not a plan option.
+- Demo button is **conditional** (`when="demo_available"`) — shown only if the user hasn't used it and is eligible.
+- The current tier indicator comes from the getter, not hardcoded.
+
+### 2. Tier Actions Menu
+
+After selecting a tier, show a compact menu of what the user can do with that tier. This is an **intermediate hub screen** — it doesn't collect input, just routes.
+
+```
+< Tier: {tier_name} >
+
+< Currently active / Your current plan >
+
++++
+
+[ ✨ Features ]
+[ 🧾 Plans & Pricing ]
+[ 🕒 Pending payment ]   ← conditional: pending payment exists
+
+[ ← Back ]
+```
+
+**Rules:**
+- "Pending payment" button is **conditional** (`when="has_pending_payment"`). It routes back to the async wait screen for incomplete transactions.
+- If the selected tier is the base/free tier, skip the plans hub — go directly to plan selection or show only a "forever / free" confirmation.
+
+### 3. Plan Duration Selection
+
+Lists available plan durations (1 month / 3 months / 1 year) with prices. Each item is a button showing both duration and price in a single label.
+
+```
+< {tier_name} — choose a plan >
+
+< 1 Month — $9 >
+< 3 Months — $24 >
+< 1 Year — $84 >
+
++++
+
+[ ← Back ]
+```
+
+**Rules:**
+- Format prices as `${amount}` — no cents if a whole number.
+- Prices come from the getter — never hardcoded in the window. Backend may have admin-set overrides.
+- Before advancing to payment, compare the selected tier rank with the current tier rank. If lower → trigger downgrade confirmation (§12.3).
+- Free plans (price = 0) skip payment method selection and activate directly with a toast/alert.
+
+### 4. Downgrade Confirmation Guard
+
+When the user selects a **lower tier than their current one**, stop the flow and show a warning screen before proceeding.
+
+```
+⚠️ Downgrade confirmation
+
+< You are switching from {current_tier} to {target_tier}. >
+< You will lose access to: >
+< • {lost_feature_1} >
+< • {lost_feature_2} >
+
++++
+
+[ ✅ Continue with downgrade ]
+[ ↩️ Keep current tier ]
+```
+
+**Rules:**
+- Show the **specific features that will be lost** — not a generic warning. The user needs to make an informed decision.
+- "Keep current tier" returns to the plan screen **without triggering any state change**.
+- "Continue" proceeds to payment method selection.
+- Never skip this screen when downgrading, even if the price difference seems obvious.
+
+### 5. Payment Method Selection
+
+Shows available payment methods for the selected tier + plan. Methods are **conditionally shown** based on config flags.
+
+```
+< {tier_name} — {plan_duration} >
+< Total: ${price_usd} >
+
++++
+
+[ ⭐ Pay with Telegram Stars ({stars_count} ⭐) ]   ← conditional: stars_enabled
+[ 💲 Pay with USDT ]
+
+[ ← Back ]
+```
+
+**Rules:**
+- Stars price is shown in the button label, derived from the USD price at a fixed conversion rate.
+- Stars button is hidden (`when="stars_enabled"`) when Stars payments are disabled in config.
+- If there's an existing pending USDT payment, show a "🕒 Pending payment" button instead of (or alongside) the USDT button — letting the user resume or see the existing transaction.
+- Telegram Stars payment is synchronous — invoice is sent immediately, result comes back via `pre_checkout_query` + `successful_payment` handlers.
+- USDT payment is asynchronous — advances to the wait screen (§12.6).
+
+### 6. Async Payment Wait Screen (USDT)
+
+For payment methods that require external confirmation (crypto, bank transfer), show a **dedicated waiting screen** with a manual "Check" button.
+
+```
+< Payment created >
+
+< Send exactly {amount} USDT to: >
+< {wallet_address} >
+
+< Status: {status} >
+
++++
+
+[ ✅ Check payment status ]
+[ ✖ Cancel payment ]
+
+[ ← Back ]
+```
+
+**Rules:**
+- **Never auto-poll.** Checking payment status is user-initiated via the "Check" button. Avoid background polling that re-renders unexpectedly.
+- After tapping "Check":
+  - If confirmed: show success alert (`show_alert=True`) with activation end date, then navigate to tier-select screen.
+  - If failed/expired: show failure alert, clear the pending record, return to payment method screen.
+  - If still pending: show toast with current status — user stays on the wait screen.
+- "Cancel payment" clears the pending record and returns to payment method.
+- The wallet address and amount are **read-only** — no user input on this screen.
+
+### 7. Successful Activation Feedback
+
+After any successful activation (Stars, USDT confirmed, free plan, demo):
+
+1. Show a **modal alert** (not a toast): `callback.answer("🎉 Active until: 15 Mar 2027", show_alert=True)`
+2. Navigate back to the **tier selection screen** — let the user see their new status with the `👉` indicator updated.
+
+**Rules:**
+- Use `show_alert=True` for activation — this is a major action, not a minor confirmation.
+- Format the end date as human-readable (`15 Mar 2027`). Use `∞` for unlimited/forever plans.
+- Never leave the user on the payment screen after success.
+
+### 8. Feature Browser
+
+Accessible from the Tier Actions hub. A scrollable list of features included in the selected tier, each tappable for detail.
+
+```
+< {tier_name} features >
+
+< ✨ Feature One >
+< 📊 Feature Two >
+< 🔒 Feature Three >
+< ... >
+
+[ paging.md ]
+
++++
+
+[ ← Back ]
+```
+
+Feature detail screen:
+
+```
+< {feature_title} >
+
+< {feature_description} >
+
+< [image or media preview] >
+
++++
+
+[ ← Back ]
+```
+
+**Rules:**
+- Feature list is **informational**, not selectable for action — tap opens detail only.
+- Detail screen may include a media URL (image, GIF). Render as a photo message if present.
+- Features are defined in the tier catalog — never hardcoded in the dialog.
+
+### State Diagram
+
+```
+tier-select
+  ↓ select tier
+tier-actions
+  ├─[Features]→ tier-features → feature-detail
+  └─[Plans]→ plan-timespans
+               ↓ select plan
+             [downgrade?] → downgrade-confirm → [cancel: back] / [confirm: ↓]
+               ↓
+             payment-method
+               ├─[Stars]→ invoice sent → successful_payment handler → alert + tier-select
+               └─[USDT]→ usdt-wait
+                           ├─[Check: pending]→ toast, stay
+                           ├─[Check: confirmed]→ alert + tier-select
+                           ├─[Check: failed]→ alert + payment-method
+                           └─[Cancel]→ payment-method
+```
+
+---
+
+## 13. Screen Composition Checklist
 
 When building a new screen, verify:
 
